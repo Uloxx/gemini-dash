@@ -18,6 +18,14 @@ jobs:
           java-version: '25'
           distribution: 'temurin'
 
+      - name: Auto-detect Fabric API for 26.2
+        run: |
+          API_VER=$(curl -s https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/maven-metadata.xml | grep -oE '<version>[^<]+\+26\.2</version>' | sed -E 's/<\/?version>//g' | tail -n 1)
+          echo "Bulunan Fabric API surumu: $API_VER"
+          if [ -n "$API_VER" ]; then
+            sed -i "s/^fabric_api_version=.*/fabric_api_version=$API_VER/" gradle.properties
+          fi
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
