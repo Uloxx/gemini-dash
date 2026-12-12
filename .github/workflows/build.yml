@@ -21,7 +21,6 @@ jobs:
       - name: Auto-detect Fabric API for 26.2
         run: |
           API_VER=$(curl -s https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/maven-metadata.xml | grep -oE '<version>[^<]+\+26\.2</version>' | sed -E 's/<\/?version>//g' | tail -n 1)
-          echo "Bulunan Fabric API surumu: $API_VER"
           if [ -n "$API_VER" ]; then
             sed -i "s/^fabric_api_version=.*/fabric_api_version=$API_VER/" gradle.properties
           fi
@@ -31,13 +30,15 @@ jobs:
         with:
           gradle-version: '9.2.1'
 
-      - name: Build Mod JAR
-        run: gradle build --no-daemon
-
-      - name: Upload JAR Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: blockdash-mod-jar
-          path: |
-            build/libs/*.jar
-            !build/libs/*-sources.jar
+      - name: Inspect 26.2 APIs
+        run: |
+          gradle compileJava --no-daemon || true
+          MC_JAR=$(find .gradle ~/.gradle -name "*minecraft*26.2*.jar" 2>/dev/null | head -n 1)
+          echo "=== MC_JAR: $MC_JAR ==="
+          javap -cp "$MC_JAR" net.minecraft.client.gui.screens.Screen | grep -E "render\(" || true
+          javap -cp "$MC_JAR" net.minecraft.client.Minecraft | grep -i "screen" || true
+          javap -cp "$MC_JAR" net.minecraft.world.entity.EntityType | grep -i "display" || true
+          javap -cp "$MC_JAR" net.minecraft.client.KeyMapping || true
+          API_JAR=$(find .gradle ~/.gradle -name "*fabric-key-mapping*.jar" 2>/dev/null | head -n 1)
+          echo "=== API_JAR: $API_JAR ==="
+          jar tf "$API_JAR" | grep "\.class$" || true
