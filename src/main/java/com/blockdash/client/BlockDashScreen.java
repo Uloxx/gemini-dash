@@ -3,17 +3,16 @@ package com.blockdash.client;
 import com.blockdash.BlockDashMod;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 public class BlockDashScreen extends Screen {
     private boolean practiceMode = true;
-    private int speedLevel = 0; // 0: Normal, 1: Hızlı, 2: Kaos
+    private int speedLevel = 0;
 
     public BlockDashScreen() {
-        super(Component.literal("Block Dash"));
+        super(Component.literal("BLOCK DASH").withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD));
     }
 
     @Override
@@ -21,19 +20,16 @@ public class BlockDashScreen extends Screen {
         int cx = this.width / 2;
         int cy = this.height / 2;
 
-        // Mod Seçimi
         this.addRenderableWidget(Button.builder(getModeLabel(), btn -> {
             practiceMode = !practiceMode;
             btn.setMessage(getModeLabel());
         }).bounds(cx - 105, cy - 42, 210, 22).build());
 
-        // Hız Seçimi
         this.addRenderableWidget(Button.builder(getSpeedLabel(), btn -> {
             speedLevel = (speedLevel + 1) % 3;
             btn.setMessage(getSpeedLabel());
         }).bounds(cx - 105, cy - 14, 210, 22).build());
 
-        // Oyunu Başlat
         this.addRenderableWidget(Button.builder(
                 Component.literal("OYUNU BASLAT").withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD),
                 btn -> {
@@ -42,7 +38,6 @@ public class BlockDashScreen extends Screen {
                 }
         ).bounds(cx - 105, cy + 18, 210, 24).build());
 
-        // Durdur ve Temizle
         this.addRenderableWidget(Button.builder(
                 Component.literal("Durdur ve Arenayi Temizle").withStyle(ChatFormatting.RED),
                 btn -> {
@@ -66,25 +61,6 @@ public class BlockDashScreen extends Screen {
             default -> Component.literal("Normal").withStyle(ChatFormatting.GREEN);
         };
         return Component.literal("Hiz: ").append(val);
-    }
-
-    @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
-        this.renderBackground(graphics, mouseX, mouseY, delta);
-        int cx = this.width / 2;
-        int cy = this.height / 2;
-
-        // Koyu panel arka planı
-        graphics.fill(cx - 125, cy - 82, cx + 125, cy + 82, 0xCC12141C);
-        graphics.renderOutline(cx - 125, cy - 82, 250, 164, 0xFF38BDF8);
-
-        graphics.drawCenteredString(
-                this.font,
-                Component.literal("BLOCK DASH").withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD),
-                cx, cy - 68, 0xFFFFFF
-        );
-
-        super.render(graphics, mouseX, mouseY, delta);
     }
 
     @Override

@@ -7,14 +7,14 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 public class BlockDashMod implements ModInitializer {
     public static final String MOD_ID = "blockdash";
     public static final BlockDashManager MANAGER = new BlockDashManager();
 
     public record StartPayload(boolean practiceMode, int speedLevel) implements CustomPacketPayload {
-        public static final Type<StartPayload> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(MOD_ID, "start"));
+        public static final Type<StartPayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath(MOD_ID, "start"));
         public static final StreamCodec<FriendlyByteBuf, StartPayload> CODEC = StreamCodec.of(
                 (buf, val) -> {
                     buf.writeBoolean(val.practiceMode);
@@ -30,7 +30,7 @@ public class BlockDashMod implements ModInitializer {
     }
 
     public record StopPayload() implements CustomPacketPayload {
-        public static final Type<StopPayload> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(MOD_ID, "stop"));
+        public static final Type<StopPayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath(MOD_ID, "stop"));
         public static final StreamCodec<FriendlyByteBuf, StopPayload> CODEC = StreamCodec.of(
                 (buf, val) -> {},
                 buf -> new StopPayload()
@@ -44,8 +44,8 @@ public class BlockDashMod implements ModInitializer {
 
     @Override
     public void onInitialize() {
-        PayloadTypeRegistry.playC2S().register(StartPayload.TYPE, StartPayload.CODEC);
-        PayloadTypeRegistry.playC2S().register(StopPayload.TYPE, StopPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(StartPayload.TYPE, StartPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(StopPayload.TYPE, StopPayload.CODEC);
 
         ServerPlayNetworking.registerGlobalReceiver(StartPayload.TYPE, (payload, context) -> {
             context.server().execute(() ->
@@ -55,7 +55,7 @@ public class BlockDashMod implements ModInitializer {
 
         ServerPlayNetworking.registerGlobalReceiver(StopPayload.TYPE, (payload, context) -> {
             context.server().execute(() ->
-                    MANAGER.stopGame(context.player().serverLevel())
+                    MANAGER.stopGame(context.player().level())
             );
         });
 

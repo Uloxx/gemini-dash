@@ -6,10 +6,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
-import net.minecraft.world.entity.Display;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -34,27 +30,29 @@ public class BlockDashManager {
     private final Random random = new Random();
 
     private int spawnCooldown = 40;
+    private int moveCooldown = 0;
     private int wave = 0;
     private int bestWave = 0;
 
     private static final BlockState[] WALL_COLORS = {
-            Blocks.MAGENTA_CONCRETE.defaultBlockState(),
-            Blocks.CYAN_CONCRETE.defaultBlockState(),
-            Blocks.LIME_CONCRETE.defaultBlockState(),
-            Blocks.ORANGE_CONCRETE.defaultBlockState(),
-            Blocks.PURPLE_CONCRETE.defaultBlockState()
+            Blocks.DIAMOND_BLOCK.defaultBlockState(),
+            Blocks.GOLD_BLOCK.defaultBlockState(),
+            Blocks.EMERALD_BLOCK.defaultBlockState(),
+            Blocks.AMETHYST_BLOCK.defaultBlockState(),
+            Blocks.LAPIS_BLOCK.defaultBlockState()
     };
 
     public void startGame(ServerPlayer host, boolean practice, int speedLvl) {
-        if (running) stopGame(host.serverLevel());
+        if (running) stopGame(host.level());
 
-        this.level = host.serverLevel();
+        this.level = host.level();
         this.practiceMode = practice;
         this.speedLevel = speedLvl;
         this.origin = new BlockPos(host.getBlockX() - WIDTH / 2, ARENA_Y, host.getBlockZ() - LENGTH / 2);
         this.running = true;
         this.wave = 0;
-        this.spawnCooldown = 35;
+        this.spawnCooldown = 30;
+        this.moveCooldown = 0;
         this.walls.clear();
         this.activePlayers.clear();
 
@@ -70,14 +68,14 @@ public class BlockDashManager {
             p.teleportTo(level, spawnX, ARENA_Y + 1.2, spawnZ, Set.of(), 180f, 0f, false);
             p.setDeltaMovement(Vec3.ZERO);
             p.hurtMarked = true;
-            p.playNotifySound(SoundEvents.EXPERIENCE_ORB_PICKUP, SoundSource.PLAYERS, 1.0f, 1.2f);
+            p.sendSystemMessage(Component.literal("Block Dash basladi!").withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD));
         }
     }
 
     public void stopGame(ServerLevel targetLevel) {
         if (!running) return;
         this.running = false;
-        for (MovingWall wall : walls) wall.discard();
+        for (MovingWall wall : walls) wall.clear(this.level);
         walls.clear();
         if (this.level != null) buildArena(false);
         activePlayers.clear();
@@ -92,8 +90,8 @@ public class BlockDashManager {
                 } else {
                     boolean border = (x == 0 || x == WIDTH - 1 || z == 0 || z == LENGTH - 1);
                     BlockState state = border
-                            ? Blocks.BLUE_CONCRETE.defaultBlockState()
-                            : ((x + z) % 2 == 0 ? Blocks.SMOOTH_QUARTZ.defaultBlockState() : Blocks.WHITE_CONCRETE.defaultBlockState());
+                            ? Blocks.OBSIDIAN.defaultBlockState()
+                            : ((x + z) % 2 == 0 ? Blocks.SMOOTH_QUARTZ.defaultBlockState() : Blocks.QUARTZ_BLOCK.defaultBlockState());
                     level.setBlockAndUpdate(pos, state);
                 }
             }
@@ -108,6 +106,16 @@ public class BlockDashManager {
             if (wave > bestWave) bestWave = wave;
             spawnRandomWall();
 
+            for (UUID uuid : activePlayers) {
+                ServerPlayer p = level.getServer().getPlayerList().getPlayer(uuid);
+                if (p != null) {
+                    p.sendSystemMessage(
+                            Component.literal("Dalga " + wave).withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD)
+                                    .append(Component.literal(" | Rekor: " + bestWave).withStyle(ChatFormatting.GOLD))
+                    );
+                }
+            }
+
             int baseDelay = switch (speedLevel) {
                 case 1 -> 42;
                 case 2 -> 30;
@@ -116,42 +124,36 @@ public class BlockDashManager {
             spawnCooldown = Math.max(20, baseDelay - (wave / 3));
         }
 
-        double baseSpeed = switch (speedLevel) {
-            case 1 -> 0.24;
-            case 2 -> 0.32;
-            default -> 0.17;
+        int moveInterval = switch (speedLevel) {
+            case 1 -> 4;
+            case 2 -> 3;
+            default -> 6;
         };
-        double currentSpeed = Math.min(0.45, baseSpeed + (wave * 0.004));
+        if (wave > 8) moveInterval = Math.max(2, moveInterval - 1);
 
-        Iterator<MovingWall> it = walls.iterator();
-        while (it.hasNext()) {
-            MovingWall wall = it.next();
-            wall.move(currentSpeed);
+        if (--moveCooldown <= 0) {
+            moveCooldown = moveInterval;
+            Iterator<MovingWall> it = walls.iterator();
+            while (it.hasNext()) {
+                MovingWall wall = it.next();
+                wall.stepForward(level);
 
-            for (UUID uuid : new HashSet<>(activePlayers)) {
-                ServerPlayer p = level.getServer().getPlayerList().getPlayer(uuid);
-                if (p == null) continue;
-                wall.checkCollisionAndPush(p, currentSpeed);
-            }
+                for (UUID uuid : new HashSet<>(activePlayers)) {
+                    ServerPlayer p = level.getServer().getPlayerList().getPlayer(uuid);
+                    if (p == null) continue;
+                    wall.checkCollisionAndPush(p);
+                }
 
-            if (wall.z > origin.getZ() + LENGTH + 1.5) {
-                wall.discard();
-                it.remove();
+                if (wall.z > origin.getZ() + LENGTH) {
+                    wall.clear(level);
+                    it.remove();
+                }
             }
         }
 
         for (UUID uuid : new HashSet<>(activePlayers)) {
             ServerPlayer p = level.getServer().getPlayerList().getPlayer(uuid);
             if (p == null) continue;
-
-            p.displayClientMessage(
-                    Component.literal("Dalga: ").withStyle(ChatFormatting.AQUA)
-                            .append(Component.literal(String.valueOf(wave)).withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD))
-                            .append(Component.literal("  |  Rekor: ").withStyle(ChatFormatting.GRAY))
-                            .append(Component.literal(String.valueOf(bestWave)).withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD)),
-                    true
-            );
-
             if (p.getY() < ARENA_Y - 3) {
                 handleFall(p);
             }
@@ -161,13 +163,13 @@ public class BlockDashManager {
     private void handleFall(ServerPlayer p) {
         if (practiceMode) {
             wave = 0;
-            for (MovingWall w : walls) w.discard();
+            for (MovingWall w : walls) w.clear(level);
             walls.clear();
             spawnCooldown = 25;
             p.teleportTo(level, origin.getX() + WIDTH / 2.0, ARENA_Y + 1.2, origin.getZ() + LENGTH - 4.0, Set.of(), 180f, 0f, false);
             p.setDeltaMovement(Vec3.ZERO);
             p.hurtMarked = true;
-            p.playNotifySound(SoundEvents.NOTE_BLOCK_BASS.value(), SoundSource.PLAYERS, 1.0f, 0.7f);
+            p.sendSystemMessage(Component.literal("Dustun! Tekrar dene.").withStyle(ChatFormatting.YELLOW));
         } else {
             activePlayers.remove(p.getUUID());
             p.setGameMode(GameType.SPECTATOR);
@@ -195,10 +197,10 @@ public class BlockDashManager {
         List<int[]> cells = new ArrayList<>();
 
         switch (pattern) {
-            case 0 -> { // Tekli alçak zıplama engeli
+            case 0 -> {
                 for (int x = 0; x < WIDTH; x++) cells.add(new int[]{x, 0});
             }
-            case 1 -> { // 2 blok genişliğinde kapı boşluğu
+            case 1 -> {
                 int gap = 1 + random.nextInt(WIDTH - 3);
                 for (int x = 0; x < WIDTH; x++) {
                     if (x == gap || x == gap + 1) continue;
@@ -207,7 +209,7 @@ public class BlockDashManager {
                     cells.add(new int[]{x, 2});
                 }
             }
-            case 2 -> { // İki ayrı dar geçit
+            case 2 -> {
                 int g1 = 1 + random.nextInt(3);
                 int g2 = WIDTH - 2 - random.nextInt(3);
                 for (int x = 0; x < WIDTH; x++) {
@@ -217,7 +219,7 @@ public class BlockDashManager {
                     cells.add(new int[]{x, 2});
                 }
             }
-            case 3 -> { // Ortadan atlamalı yüksek duvar
+            case 3 -> {
                 int jumpSpot = 2 + random.nextInt(WIDTH - 4);
                 for (int x = 0; x < WIDTH; x++) {
                     cells.add(new int[]{x, 0});
@@ -227,7 +229,7 @@ public class BlockDashManager {
                     }
                 }
             }
-            case 4 -> { // Sütunlar (slalom)
+            case 4 -> {
                 for (int x = 0; x < WIDTH; x++) {
                     if (x % 3 == 1) continue;
                     cells.add(new int[]{x, 0});
@@ -235,7 +237,7 @@ public class BlockDashManager {
                     cells.add(new int[]{x, 2});
                 }
             }
-            case 5 -> { // Sağ veya sol açık yarım duvar
+            case 5 -> {
                 boolean leftOpen = random.nextBoolean();
                 for (int x = 0; x < WIDTH; x++) {
                     if (leftOpen && x < 3) continue;
@@ -247,59 +249,58 @@ public class BlockDashManager {
             }
         }
 
-        walls.add(new MovingWall(level, origin.getX(), ARENA_Y + 1, origin.getZ() - 1.0, cells, color));
+        MovingWall wall = new MovingWall(origin.getX(), ARENA_Y + 1, origin.getZ(), cells, color);
+        wall.place(level);
+        walls.add(wall);
     }
 
     private static class MovingWall {
-        final double baseX;
-        final double baseY;
-        double z;
+        final int baseX;
+        final int baseY;
+        int z;
         final List<int[]> cells;
-        final List<Display.BlockDisplay> displays = new ArrayList<>();
+        final BlockState state;
 
-        MovingWall(ServerLevel level, double baseX, double baseY, double startZ, List<int[]> cells, BlockState state) {
+        MovingWall(int baseX, int baseY, int startZ, List<int[]> cells, BlockState state) {
             this.baseX = baseX;
             this.baseY = baseY;
             this.z = startZ;
             this.cells = cells;
+            this.state = state;
+        }
 
+        void place(ServerLevel level) {
             for (int[] c : cells) {
-                Display.BlockDisplay bd = new Display.BlockDisplay(EntityType.BLOCK_DISPLAY, level);
-                bd.setBlockState(state);
-                bd.setPos(baseX + c[0], baseY + c[1], startZ);
-                level.addFreshEntity(bd);
-                displays.add(bd);
+                level.setBlockAndUpdate(new BlockPos(baseX + c[0], baseY + c[1], z), state);
             }
         }
 
-        void move(double dz) {
-            this.z += dz;
-            for (int i = 0; i < cells.size(); i++) {
-                int[] c = cells.get(i);
-                displays.get(i).teleportTo(baseX + c[0], baseY + c[1], this.z);
+        void clear(ServerLevel level) {
+            if (level == null) return;
+            for (int[] c : cells) {
+                level.setBlockAndUpdate(new BlockPos(baseX + c[0], baseY + c[1], z), Blocks.AIR.defaultBlockState());
             }
         }
 
-        void checkCollisionAndPush(ServerPlayer p, double speed) {
-            AABB playerBox = p.getBoundingBox();
+        void stepForward(ServerLevel level) {
+            clear(level);
+            z += 1;
+            place(level);
+        }
+
+        void checkCollisionAndPush(ServerPlayer p) {
+            AABB playerBox = p.getBoundingBox().inflate(0.15);
             for (int[] c : cells) {
-                double bx = baseX + c[0];
-                double by = baseY + c[1];
-                AABB blockBox = new AABB(bx, by, this.z, bx + 1.0, by + 1.0, this.z + 1.0);
+                int bx = baseX + c[0];
+                int by = baseY + c[1];
+                AABB blockBox = new AABB(bx, by, z, bx + 1.0, by + 1.0, z + 1.0);
                 if (playerBox.intersects(blockBox)) {
                     Vec3 vel = p.getDeltaMovement();
-                    p.setDeltaMovement(vel.x * 0.6, Math.max(vel.y, 0.12), Math.max(vel.z, speed * 1.9 + 0.25));
+                    p.setDeltaMovement(vel.x * 0.5, Math.max(vel.y, 0.2), Math.max(vel.z, 0.85));
                     p.hurtMarked = true;
                     return;
                 }
             }
-        }
-
-        void discard() {
-            for (Display.BlockDisplay bd : displays) {
-                bd.discard();
-            }
-            displays.clear();
         }
     }
 }
