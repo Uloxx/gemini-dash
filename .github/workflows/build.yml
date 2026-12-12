@@ -30,15 +30,13 @@ jobs:
         with:
           gradle-version: '9.2.1'
 
-      - name: Inspect 26.2 APIs
-        run: |
-          gradle compileJava --no-daemon || true
-          MC_JAR=$(find .gradle ~/.gradle -name "*minecraft*26.2*.jar" 2>/dev/null | head -n 1)
-          echo "=== MC_JAR: $MC_JAR ==="
-          javap -cp "$MC_JAR" net.minecraft.client.gui.screens.Screen | grep -E "render\(" || true
-          javap -cp "$MC_JAR" net.minecraft.client.Minecraft | grep -i "screen" || true
-          javap -cp "$MC_JAR" net.minecraft.world.entity.EntityType | grep -i "display" || true
-          javap -cp "$MC_JAR" net.minecraft.client.KeyMapping || true
-          API_JAR=$(find .gradle ~/.gradle -name "*fabric-key-mapping*.jar" 2>/dev/null | head -n 1)
-          echo "=== API_JAR: $API_JAR ==="
-          jar tf "$API_JAR" | grep "\.class$" || true
+      - name: Build Mod JAR
+        run: gradle build --no-daemon
+
+      - name: Upload JAR Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: blockdash-mod-jar
+          path: |
+            build/libs/*.jar
+            !build/libs/*-sources.jar
